@@ -5,7 +5,7 @@ Onkel Bummel ist ein eigener Benachrichtigungsdienst für einen Nutzer, benannt 
 - **Server:** C# / .NET 10 (ASP.NET Core) in Docker im Heimnetz, im Tailnet unter `https://onkel-bummel.<tailnet>.ts.net`
 - **Clients:** native iOS-App (SwiftUI, APNs) und eine Web-Oberfläche, die vom Server ausgeliefert wird
 - **Anmeldung:** über den eigenen Identity-Server ([Marcel-B/Identity](https://github.com/Marcel-B/Identity)); wer Onkel Bummel ohne Identity-Server selbst betreibt, meldet sich mit einem Zugangsschlüssel an (siehe [Anmeldung](#anmeldung))
-- **Monitoring:** Prometheus, Loki und Grafana im gemeinsamen Monitoring-LXC ([Marcel-B/Tonwerk-AI → `deploy/monitoring/`](https://github.com/Marcel-B/Tonwerk-AI/tree/main/deploy/monitoring))
+- **Monitoring:** Prometheus, Loki und Grafana im gemeinsamen Monitoring-LXC ([Marcel/monitoring in Gitea](https://gitea.idsrv.info/Marcel/monitoring))
 
 Nicht im Umfang: mehrere Nutzer, Android, MQTT, ntfy-Kompatibilität, E-Mail/SMS, Regeln/Eskalation, Critical Alerts.
 
@@ -243,5 +243,5 @@ Wer Onkel Bummel selbst betreibt, startet das Image aus der Registry mit [deploy
 
 1. **Slipways:** `NtfyClient` wird durch einen Client für `POST /api/v1/messages` ersetzt (JSON, Bearer-Token, `Idempotency-Key`). Der eigene ntfy-Container (`deploy/compose.ntfy.yaml`, `deploy/lxc/setup-ntfy.sh`) entfällt.
 2. **fil-o-mat:** `Notifier` schickt multipart mit Thumbnail und Actions als JSON. Die Einstellungen in den Apps werden zu „Server-Adresse + Topic + Token“.
-3. **Grafana-Alarme** (Tonwerk-AI, `deploy/monitoring`): Der Kontaktpunkt geht an `/api/v1/webhooks/grafana?topic=alarme` mit Bearer-Token.
+3. **Grafana-Alarme** (Repository `Marcel/monitoring` in Gitea): Der Kontaktpunkt geht an `/api/v1/webhooks/grafana?topic=alarme` mit Bearer-Token.
 4. Erst danach wird der ntfy-Container auf slipways-1 abgeschaltet, an dem heute auch die Grafana-Alarme hängen.
