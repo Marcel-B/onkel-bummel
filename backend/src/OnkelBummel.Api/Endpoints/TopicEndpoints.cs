@@ -22,13 +22,15 @@ public static partial class TopicEndpoints
 
     public static RouteGroupBuilder MapTopicEndpoints(this RouteGroupBuilder api)
     {
-        var topics = api.MapGroup("/topics").RequireAuthorization(Policies.User);
+        // No policy on the group: reading is open to read tokens, changing stays for users.
+        var topics = api.MapGroup("/topics");
 
         topics.MapGet("/", async (OnkelBummelDbContext db, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await QueryAsync(db, null, cancellationToken)))
+            .RequireAuthorization(Policies.Read)
             .WithSummary("Topics with counts and their last message, most recently active first");
 
-        topics.MapPatch("/{name}", PatchAsync)
+        topics.MapPatch("/{name}", PatchAsync).RequireAuthorization(Policies.User)
             .WithSummary("Change display name, icon, color, muting or retention; null clears a value");
 
         return api;

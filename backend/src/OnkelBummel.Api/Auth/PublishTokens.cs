@@ -6,14 +6,18 @@ using OnkelBummel.Api.Data;
 namespace OnkelBummel.Api.Auth;
 
 /// <param name="Token">The key itself; shown once, only its hash is stored.</param>
-public sealed record CreatedPublishToken(string Id, string Name, List<string> Topics, DateTime CreatedAt, string Token);
+public sealed record CreatedPublishToken(string Id, string Name, List<string> Topics, TokenKind Kind, DateTime CreatedAt, string Token);
 
-public sealed record PublishTokenInfo(string Id, string Name, List<string> Topics, DateTime CreatedAt, DateTime? LastUsedAt);
+public sealed record PublishTokenInfo(string Id, string Name, List<string> Topics, TokenKind Kind, DateTime CreatedAt, DateTime? LastUsedAt);
 
 /// <summary>Creates, lists and checks the static keys of senders.</summary>
 public static class PublishTokens
 {
+    /// <summary>Publish keys start with this prefix; senders recognize their key by it.</summary>
     public const string Prefix = "ob_";
+
+    /// <summary>Read-only keys get their own prefix, so the handler can tell which kind a header carries.</summary>
+    public const string ReadPrefix = "obr_";
 
     public const int MaxNameLength = 100;
 
@@ -33,27 +37,31 @@ public static class PublishTokens
         return (cleaned.Contains(TopicNames.All) ? [TopicNames.All] : cleaned, null);
     }
 
+    /// <param name="topics">Topic names, or ["*"] for all; read keys ignore them.</param>
     public static async Task<CreatedPublishToken> CreateAsync(
-        OnkelBummelDbContext db, string name, List<string> topics, TimeProvider time, CancellationToken cancellationToken)
+        OnkelBummelDbContext db, string name, List<string> topics, TimeProvider time,
+        CancellationToken cancellationToken, TokenKind kind = TokenKind.Publish)
     {
-        var token = Prefix + Base64Url(RandomNumberGenerator.GetBytes(32));
+        var prefix = kind == TokenKind.Read ? ReadPrefix : Prefix;
+        var token = prefix + Base64Url(RandomNumberGenerator.GetBytes(32));
         var entity = new PublishToken
         {
             Id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
             Name = name.Trim(),
+            Kind = kind,
             Hash = Hash(token),
             Topics = topics,
             CreatedAt = time.GetUtcNow().UtcDateTime,
         };
         db.PublishTokens.Add(entity);
         await db.SaveChangesAsync(cancellationToken);
-        return new CreatedPublishToken(entity.Id, entity.Name, entity.Topics, entity.CreatedAt, token);
+        return new CreatedPublishToken(entity.Id, entity.Name, entity.Topics, entity.Kind, entity.CreatedAt, token);
     }
 
     public static Task<List<PublishTokenInfo>> ListAsync(OnkelBummelDbContext db, CancellationToken cancellationToken) =>
         db.PublishTokens
             .OrderBy(t => t.CreatedAt)
-            .Select(t => new PublishTokenInfo(t.Id, t.Name, t.Topics, t.CreatedAt, t.LastUsedAt))
+            .Select(t => new PublishTokenInfo(t.Id, t.Name, t.Topics, t.Kind, t.CreatedAt, t.LastUsedAt))
             .ToListAsync(cancellationToken);
 
     public static async Task<bool> DeleteAsync(OnkelBummelDbContext db, string id, CancellationToken cancellationToken) =>

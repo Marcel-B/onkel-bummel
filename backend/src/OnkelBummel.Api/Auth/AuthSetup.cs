@@ -17,6 +17,9 @@ public static class Policies
 
     /// <summary>Reading and managing: a signed-in user with the required role or <c>admin</c>.</summary>
     public const string User = "user";
+
+    /// <summary>Read-only endpoints: an <c>obr_</c> read token, or a signed-in user.</summary>
+    public const string Read = "read";
 }
 
 /// <summary>Marks an endpoint that receives messages, so rejected logins count in <c>onkelbummel_messages_received_total</c>.</summary>
@@ -65,8 +68,9 @@ public static class AuthSetup
             });
 
         services.AddAuthorizationBuilder()
-            .AddPolicy(Policies.User, policy => policy.RequireAuthenticatedUser().AddRequirements(new AccessRequirement(AllowPublishTokens: false)))
-            .AddPolicy(Policies.Publish, policy => policy.RequireAuthenticatedUser().AddRequirements(new AccessRequirement(AllowPublishTokens: true)));
+            .AddPolicy(Policies.User, policy => policy.RequireAuthenticatedUser().AddRequirements(new AccessRequirement(AllowPublishTokens: false, AllowReadTokens: false)))
+            .AddPolicy(Policies.Publish, policy => policy.RequireAuthenticatedUser().AddRequirements(new AccessRequirement(AllowPublishTokens: true, AllowReadTokens: false)))
+            .AddPolicy(Policies.Read, policy => policy.RequireAuthenticatedUser().AddRequirements(new AccessRequirement(AllowPublishTokens: false, AllowReadTokens: true)));
         services.AddSingleton<IAuthorizationHandler, AccessHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, CountingAuthorizationResultHandler>();
         return services;
@@ -80,17 +84,25 @@ public static class AuthSetup
         || user.HasClaim(PublishTokenHandler.TopicClaim, Data.TopicNames.All)
         || user.HasClaim(PublishTokenHandler.TopicClaim, topic);
 
-    /// <summary>Users need the role from <c>Oidc:RequiredRole</c> or <c>admin</c>; publish tokens only count where allowed.</summary>
-    private sealed record AccessRequirement(bool AllowPublishTokens) : IAuthorizationRequirement;
+    /// <summary>Users need the role from <c>Oidc:RequiredRole</c> or <c>admin</c>; static keys only count where their kind is allowed.</summary>
+    private sealed record AccessRequirement(bool AllowPublishTokens, bool AllowReadTokens) : IAuthorizationRequirement;
 
     private sealed class AccessHandler(IOptions<OidcOptions> oidc) : AuthorizationHandler<AccessRequirement>
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, AccessRequirement requirement)
         {
             var user = context.User;
-            var isPublishToken = user.HasClaim(c => c.Type == PublishTokenHandler.TokenIdClaim);
-            if (isPublishToken ? requirement.AllowPublishTokens : user.IsInRole(oidc.Value.RequiredRole) || user.IsInRole(AdminRole))
+            if (user.HasClaim(c => c.Type == PublishTokenHandler.TokenIdClaim))
+            {
+                // Read keys carry the read claim on top of the token id; publish keys only the topic claims.
+                var allowed = user.HasClaim(c => c.Type == PublishTokenHandler.ReadClaim) ? requirement.AllowReadTokens : requirement.AllowPublishTokens;
+                if (allowed)
+                    context.Succeed(requirement);
+            }
+            else if (user.IsInRole(oidc.Value.RequiredRole) || user.IsInRole(AdminRole))
+            {
                 context.Succeed(requirement);
+            }
             return Task.CompletedTask;
         }
     }

@@ -30,15 +30,20 @@ public static class MessageEndpoints
 
     public static RouteGroupBuilder MapMessageEndpoints(this RouteGroupBuilder api)
     {
-        var messages = api.MapGroup("/messages").RequireAuthorization(Policies.User);
+        // No policy on the group: reading is open to read tokens, everything else stays for users.
+        var messages = api.MapGroup("/messages");
 
-        messages.MapGet("/", ListAsync).WithSummary("History, newest first; with after= oldest first");
-        messages.MapGet("/{id:long}", GetAsync);
-        messages.MapDelete("/{id:long}", DeleteAsync);
-        messages.MapPost("/delete", DeleteManyAsync).WithSummary("Delete several messages at once");
-        messages.MapPost("/{id:long}/read", MarkReadAsync);
-        messages.MapPost("/read", MarkAllReadAsync).WithSummary("Mark a topic or everything as read");
-        messages.MapPost("/{id:long}/actions/{index:int}", RunActionAsync).WithSummary("Run an action button");
+        messages.MapGet("/", ListAsync).RequireAuthorization(Policies.Read)
+            .WithSummary("History, newest first; with after= oldest first");
+        messages.MapGet("/{id:long}", GetAsync).RequireAuthorization(Policies.User);
+        messages.MapDelete("/{id:long}", DeleteAsync).RequireAuthorization(Policies.User);
+        messages.MapPost("/delete", DeleteManyAsync).RequireAuthorization(Policies.User)
+            .WithSummary("Delete several messages at once");
+        messages.MapPost("/{id:long}/read", MarkReadAsync).RequireAuthorization(Policies.User);
+        messages.MapPost("/read", MarkAllReadAsync).RequireAuthorization(Policies.User)
+            .WithSummary("Mark a topic or everything as read");
+        messages.MapPost("/{id:long}/actions/{index:int}", RunActionAsync).RequireAuthorization(Policies.User)
+            .WithSummary("Run an action button");
 
         return api;
     }

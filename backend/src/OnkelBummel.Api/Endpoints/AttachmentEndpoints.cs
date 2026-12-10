@@ -76,7 +76,7 @@ public static class StreamEndpoints
                 http.Response.RegisterForDispose(subscription);
                 return TypedResults.ServerSentEvents(subscription.ReadAllAsync(cancellationToken));
             })
-            .RequireAuthorization(Policies.User)
+            .RequireAuthorization(Policies.Read)
             .WithSummary("Server-sent events: message, read, deleted and a ping every 25 s");
 
         return api;

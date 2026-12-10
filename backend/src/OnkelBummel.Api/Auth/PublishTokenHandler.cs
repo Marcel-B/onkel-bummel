@@ -7,7 +7,7 @@ using OnkelBummel.Api.Data;
 
 namespace OnkelBummel.Api.Auth;
 
-/// <summary>Signs senders in with an <c>ob_</c> key from the Authorization header.</summary>
+/// <summary>Signs senders and readers in with an <c>ob_</c>/<c>obr_</c> key from the Authorization header.</summary>
 public sealed class PublishTokenHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
@@ -22,6 +22,9 @@ public sealed class PublishTokenHandler(
 
     public const string TokenIdClaim = "ob_token";
 
+    /// <summary>Marks a read-only key; it carries no topic claims and may not send.</summary>
+    public const string ReadClaim = "ob_read";
+
     // Writing the time of every use would turn each message into two writes; a minute is precise enough.
     private static readonly TimeSpan LastUsedPrecision = TimeSpan.FromMinutes(1);
 
@@ -32,7 +35,9 @@ public sealed class PublishTokenHandler(
 
         var hash = PublishTokens.Hash(token);
         var entity = await db.PublishTokens.AsNoTracking().SingleOrDefaultAsync(t => t.Hash == hash, Context.RequestAborted);
-        if (entity is null)
+        // The prefix says which kind the header carries; a key whose stored kind disagrees is no longer valid.
+        var expectedKind = token.StartsWith(PublishTokens.ReadPrefix, StringComparison.Ordinal) ? TokenKind.Read : TokenKind.Publish;
+        if (entity is null || entity.Kind != expectedKind)
         {
             Logger.LogInformation("Unknown publish token from {RemoteIp}", Context.Connection.RemoteIpAddress);
             return AuthenticateResult.Fail("Unknown publish token");
@@ -46,7 +51,10 @@ public sealed class PublishTokenHandler(
         }
 
         var claims = new List<Claim> { new(TokenIdClaim, entity.Id), new(ClaimTypes.Name, entity.Name) };
-        claims.AddRange(entity.Topics.Select(t => new Claim(TopicClaim, t)));
+        if (entity.Kind == TokenKind.Read)
+            claims.Add(new Claim(ReadClaim, "true"));
+        else
+            claims.AddRange(entity.Topics.Select(t => new Claim(TopicClaim, t)));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
     }
@@ -57,7 +65,7 @@ public sealed class PublishTokenHandler(
         return base.HandleChallengeAsync(properties);
     }
 
-    /// <summary>The key from <c>Authorization: Bearer ob_…</c>, or null when the header holds something else.</summary>
+    /// <summary>The key from <c>Authorization: Bearer ob_…</c> or <c>obr_…</c>, or null when the header holds something else.</summary>
     public static string? ReadToken(HttpRequest request)
     {
         var header = request.Headers.Authorization.ToString();
@@ -65,6 +73,7 @@ public sealed class PublishTokenHandler(
         if (!header.StartsWith(bearer, StringComparison.OrdinalIgnoreCase))
             return null;
         var token = header[bearer.Length..].Trim();
-        return token.StartsWith(PublishTokens.Prefix, StringComparison.Ordinal) ? token : null;
+        return token.StartsWith(PublishTokens.Prefix, StringComparison.Ordinal)
+            || token.StartsWith(PublishTokens.ReadPrefix, StringComparison.Ordinal) ? token : null;
     }
 }

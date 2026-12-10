@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OnkelBummel.Api.Auth;
+using OnkelBummel.Api.Data;
+using OnkelBummel.Api.Messages;
 using OnkelBummel.Api.Monitoring;
 
 namespace OnkelBummel.Api.Tests;
@@ -208,6 +210,83 @@ public sealed class PublishTokenTests : IAsyncLifetime
         Assert.False(TokenCommands.IsCommand(["--healthcheck"]));
     }
 
+    [Fact]
+    public async Task The_command_line_creates_read_tokens_that_only_read()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        var created = await TokenCommands.RunAsync(["--create-token", "uhr", "--read"], _factory.Services, output, error);
+        var token = output.ToString().Split('\n').Single(l => l.StartsWith("obr_", StringComparison.Ordinal)).Trim();
+        var reader = _factory.CreateClient();
+        reader.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        output.GetStringBuilder().Clear();
+        var listed = await TokenCommands.RunAsync(["--list-tokens"], _factory.Services, output, error);
+
+        Assert.Equal((0, 0), (created, listed));
+        Assert.Contains("]  read ", output.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/messages", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await reader.PostAsJsonAsync("/api/v1/messages", new { topic = "garage", message = "Test" }, TestContext.Current.CancellationToken)).StatusCode);
+    }
+
     private static Task<HttpResponseMessage> SendAsync(HttpClient client, string topic) =>
         client.PostAsJsonAsync("/api/v1/messages", new { topic, message = "Test" }, TestContext.Current.CancellationToken);
+}
+
+public sealed class ReadTokenTests : IAsyncLifetime
+{
+    private readonly OnkelBummelApiFactory _factory = new();
+
+    public ValueTask InitializeAsync() => _factory.InitializeAsync();
+
+    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+
+    [Fact]
+    public async Task Readers_read_messages_and_topics()
+    {
+        var reader = await _factory.CreateReaderClientAsync();
+
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/messages", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/v1/topics", TestContext.Current.CancellationToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Readers_cannot_send_read_or_delete()
+    {
+        var user = _factory.CreateUserClient();
+        var sent = await user.PostAsJsonAsync("/api/v1/messages",
+            new { topic = "garage", message = "Zum Löschen" }, TestContext.Current.CancellationToken);
+        var id = (await sent.Content.ReadFromJsonAsync<MessageDto>(TestContext.Current.CancellationToken))!.Id;
+
+        var reader = await _factory.CreateReaderClientAsync();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/v1/messages",
+            new { topic = "garage", message = "Test" }, cancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync($"/api/v1/messages/{id}/read", new { }, cancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/v1/messages/{id}", cancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PatchAsJsonAsync("/api/v1/topics/garage", new { muted = true }, cancellationToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_key_whose_stored_kind_disagrees_with_its_prefix_is_unknown()
+    {
+        var reader = await _factory.CreateReaderClientAsync();
+        // The obr_ header promises a read key; the database says publish → the handler must refuse it.
+        await using (var db = _factory.CreateDbContext())
+            await db.PublishTokens.ExecuteUpdateAsync(s => s.SetProperty(t => t.Kind, TokenKind.Publish), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await reader.GetAsync("/api/v1/messages", TestContext.Current.CancellationToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Publish_tokens_stay_out_of_the_read_endpoints()
+    {
+        var sender = await _factory.CreateSenderClientAsync("*");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await sender.GetAsync("/api/v1/messages", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sender.GetAsync("/api/v1/topics", TestContext.Current.CancellationToken)).StatusCode);
+    }
 }

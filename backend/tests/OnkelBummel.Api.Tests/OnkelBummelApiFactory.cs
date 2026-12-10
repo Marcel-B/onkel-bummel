@@ -78,8 +78,22 @@ public sealed class OnkelBummelApiFactory : WebApplicationFactory<Program>, IAsy
     {
         await using var db = CreateDbContext();
         var token = await PublishTokens.CreateAsync(db, "test", [.. topics], TimeProvider.System, TestContext.Current.CancellationToken);
+        return WithBearer(token.Token);
+    }
+
+    /// <summary>A client with a fresh read-only key (obr_…): it may read, but never send or change anything.</summary>
+    public async Task<HttpClient> CreateReaderClientAsync()
+    {
+        await using var db = CreateDbContext();
+        var token = await PublishTokens.CreateAsync(db, "reader", [TopicNames.All], TimeProvider.System,
+            TestContext.Current.CancellationToken, TokenKind.Read);
+        return WithBearer(token.Token);
+    }
+
+    private HttpClient WithBearer(string token)
+    {
         var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
     }
 

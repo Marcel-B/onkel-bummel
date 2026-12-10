@@ -139,12 +139,22 @@ public sealed class Subscription
     public required string Topic { get; set; }
 }
 
-/// <summary>Static key for senders; only its hash is stored.</summary>
+/// <summary>What a static key may do: send messages, or read them (and nothing else).</summary>
+public enum TokenKind
+{
+    Publish = 0,
+    Read = 1,
+}
+
+/// <summary>Static key for senders and readers; only its hash is stored.</summary>
 public sealed class PublishToken
 {
     public required string Id { get; set; }
 
     public required string Name { get; set; }
+
+    /// <summary>Publish keys start with "ob_", read keys with "obr_"; the kind must match the prefix.</summary>
+    public TokenKind Kind { get; set; } = TokenKind.Publish;
 
     /// <summary>Hex SHA-256 of the token.</summary>
     public required string Hash { get; set; }

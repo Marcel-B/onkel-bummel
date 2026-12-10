@@ -18,7 +18,7 @@ Nicht im Umfang: mehrere Nutzer, Android, MQTT, ntfy-Kompatibilität, E-Mail/SMS
 | Solution / Projekte | `OnkelBummel`, `OnkelBummel.Api`, `OnkelBummel.Api.Tests` |
 | Metrik-Präfix, Loki-Label `app` | `onkelbummel` |
 | iOS-Bundle-ID, URL-Schema | `com.b-velop.onkel-bummel` (Notification Service Extension `com.b-velop.onkel-bummel.NotificationService`, App Group `group.com.b-velop.onkel-bummel`, Team `6GGU8ET2C4`) |
-| Publish-Tokens | Präfix `ob_` |
+| Tokens | Publish-Präfix `ob_`, Lese-Präfix `obr_` |
 
 ## Konzepte
 
@@ -27,6 +27,7 @@ Nicht im Umfang: mehrere Nutzer, Android, MQTT, ntfy-Kompatibilität, E-Mail/SMS
 - **Action:** Button an einer Nachricht mit Label und HTTP-Aufruf (Methode, URL, optional Header und Body, `clear`). Den Aufruf führt der Server aus: Er steht im Heimnetz und erreicht das Ziel immer, das Handy nicht unbedingt. Das letzte Ergebnis (Status, Zeit) wird an der Nachricht gespeichert. `clear` markiert die Nachricht danach als gelesen.
 - **Gerät:** eine iOS-Installation mit APNs-Token, Umgebung (`sandbox`/`production`) und abonnierten Topics (`*` = alle).
 - **Publish-Token:** statischer Schlüssel für Sender (Skripte, Dienste, Grafana), auf Topics beschränkt oder `*`. Er trägt 256 Zufallsbits, wird einmal angezeigt und nur als SHA-256-Hash gespeichert. Anlegen in der Web-Oberfläche (`POST publish-tokens`) oder auf der Kommandozeile: `dotnet OnkelBummel.Api.dll --create-token <name> <topics>` (außerdem `--list-tokens` und `--delete-token <id>`).
+- **Lese-Token:** statischer Schlüssel `obr_…`, nur zum Lesen (`GET messages`, `GET topics`, `GET stream`) – Senden, Löschen, Gelesen-setzen und Actions gehen nicht. Anlegen nur auf der Kommandozeile: `dotnet OnkelBummel.Api.dll --create-token <name> --read`. Das Präfix sagt dem Handler, welche Art der Schlüssel trägt; passt es nicht zur gespeicherten Art, gilt das Token als unbekannt.
 
 ## Senden
 
@@ -87,7 +88,7 @@ Eine Gruppe mit mehreren Alarmen wird eine Nachricht: Titel „Alarm: A (+2)“,
 
 ## Lesen und Verwalten (`/api/v1`)
 
-Erlaubt mit einem Access Token vom Identity-Server (iOS-App) oder dem Session-Cookie der Web-Oberfläche.
+Erlaubt mit einem Access Token vom Identity-Server (iOS-App), dem Session-Cookie der Web-Oberfläche oder – für `GET messages`, `GET topics` und `GET stream` – auch mit einem Lese-Token (`obr_…`).
 
 | Aufruf | Zweck |
 |---|---|
@@ -137,7 +138,7 @@ Im Server gibt es drei Anmeldeverfahren mit Identity-Server und eines ohne:
 
 - **Web-Oberfläche:** Cookie + OpenID Connect (Code mit PKCE, Antwort per Query, Scopes `openid profile roles`). Die Rolle steht im ID-Token. Der Browser bekommt nur das Session-Cookie `onkel-bummel` (HttpOnly, SameSite=Lax, 30 Tage, verlängert sich bei Benutzung), kein Token. Ein Refresh Token ist nicht nötig, weil der Server mit dem Token keine andere API aufruft. Änderungen über die API mit dem Cookie brauchen den Header `X-Requested-With`, sonst `403`; eine fremde Seite kann ihn ohne CORS-Preflight nicht setzen. Hinter `tailscale serve` mit `UseForwardedHeaders`.
 - **iOS-App:** JWT-Bearer. Geprüft werden Issuer, Audience `onkel-bummel-api`, Ablauf, Signatur (JWKS aus der Discovery) und die Rolle `onkel-bummel` oder `admin` (`role` kann String oder Array sein). Der Benutzer wird über `sub` erkannt.
-- **Sender:** Publish-Tokens `ob_…`, eigener Authentication-Handler
+- **Maschinen:** Publish-Tokens `ob_…` (senden) und Lese-Tokens `obr_…` (nur lesen), derselbe Authentication-Handler
 - **Ohne Identity-Server:** Zugangsschlüssel `obk_…`, eigener Authentication-Handler; mit gesetztem `Oidc:Issuer` zählt er nicht
 
 ## Web-Oberfläche
@@ -214,7 +215,7 @@ Die Zeiten gelten in der Zeitzone des Containers (`TZ`).
 | `MessageActions` | `MessageId` + `Index` (PK), `Label`, `Method`, `Url`, `Headers` (JSON), `Body`, `Clear`, `LastStatus`, `LastRunAt` |
 | `Devices` | `Id`, `OwnerSub`, `Name`, `ApnsToken`, `Environment`, `CreatedAt`, `LastSeenAt` |
 | `Subscriptions` | `DeviceId` + `Topic` (PK) |
-| `PublishTokens` | `Id`, `Name`, `Hash`, `Topics` (JSON), `CreatedAt`, `LastUsedAt` |
+| `PublishTokens` | `Id`, `Name`, `Kind` (`publish`/`read`), `Hash`, `Topics` (JSON), `CreatedAt`, `LastUsedAt` |
 
 ## Konfiguration
 
