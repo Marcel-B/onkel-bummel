@@ -1,8 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/OnkelBummel.Api/OnkelBummel.Api.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/OnkelBummel.Api.Tests/OnkelBummel.Api.Tests.csproj" />
-  </Folder>
-</Solution>
